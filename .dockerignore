@@ -1,0 +1,13 @@
+.git
+.env*
+.data
+.next
+node_modules
+outputs
+work
+.venv
+**/__pycache__
+*.log
+eval-results
+.codex
+.agents

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import CopilotApp from "@/components/CopilotApp";
+import ChefV2 from "@/components/ChefV2";
 
 export const metadata: Metadata = {
   title: "有家 Copilot",
@@ -7,5 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function CopilotPage() {
-  return <CopilotApp />;
+  return <ChefV2 />;
 }

@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: yujia-private-beta
+    runtime: docker
+    plan: 0.5c-512mb
+    region: oregon
+    healthCheckPath: /healthz
+    autoDeployTrigger: 'off'
+    disk:
+      name: chef-state
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DEMO_USERNAME
+        value: chef
+      - key: DEMO_PASSWORD
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        sync: false
+      - key: LANGSMITH_TRACING
+        value: 'false'
+      - key: LANGSMITH_PROJECT
+        value: yujia-chef-v2-beta

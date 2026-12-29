@@ -1,5 +1,20 @@
 # Continue 有家 from here
 
+Deployment preparation: see [DEPLOYMENT.md](DEPLOYMENT.md) for the Docker/Render
+package and password-protected single-owner chef beta. Render access is connected
+and Sam confirmed the workspace. No live deployment exists. A production HTTP
+smoke through gateway, Next.js and Python passed in mock mode; container execution
+and real model connectivity still require verification.
+
+## V2 update — 2026-12-28
+
+The current `/copilot` page is now the Python LangGraph chef v2. Read
+[V2.md](V2.md) for launch commands, the state/authority model, demo steps, validation
+evidence, and production gaps. The earlier Copilot remains at `/copilot/classic`;
+guest dining is unchanged. V2 uses a separate SQLite store and does not overwrite
+the private legacy kitchen. Live-model access and hosted LangSmith traces were
+not verified from the sandbox. The material below describes the original system.
+
 Snapshot: **2026-09-28**. This describes an implemented local prototype, not a production release. Source files are authoritative.
 
 ## Product intent

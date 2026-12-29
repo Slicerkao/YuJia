@@ -4,6 +4,13 @@ A local cooking prototype connecting a home cook's evolving recipes to meals sha
 
 **New session? Start with [docs/HANDOFF.md](docs/HANDOFF.md).** It records the actual implementation, product decisions, known gaps, and continuation instructions.
 
+**Chef copilot v2:** `/copilot` now uses a Python LangGraph backend, automatic
+draft edits, approved background recall, immutable recipe saves, and a local
+trace/eval workbench. See [the v2 demo and runbook](docs/V2.md). Launch with
+`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-v2.ps1`.
+The default is labelled rule-based demo mode; live mode and hosted LangSmith
+delivery need environment verification. Original chef UI: `/copilot/classic`.
+
 | Surface | Route | Purpose |
 | --- | --- | --- |
 | Chef Copilot | `/copilot` | Freeform discussions, photos, explicit web search, inspectable 料理草稿, saved recipes |
