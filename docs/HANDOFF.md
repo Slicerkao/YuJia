@@ -1,10 +1,12 @@
 # Continue 有家 from here
 
 Deployment preparation: see [DEPLOYMENT.md](DEPLOYMENT.md) for the Docker/Render
-package and password-protected single-owner chef beta. Render access is connected
-and Sam confirmed the workspace. No live deployment exists. A production HTTP
-smoke through gateway, Next.js and Python passed in mock mode; container execution
-and real model connectivity still require verification.
+package and password-protected single-owner chef beta. Render is live in Sam's
+confirmed workspace at `https://yujia-private-beta-ilgv.onrender.com/copilot`.
+The Docker build, health endpoint and unauthenticated rejection passed. The first
+real user model turn failed; provider connectivity/response behavior remains under
+investigation. Safe provider diagnostics and an opt-in synthetic startup probe
+were added so the failure can be classified without logging keys or conversations.
 
 ## V2 update — 2026-12-28
 

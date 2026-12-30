@@ -74,7 +74,9 @@ def make_handler(store, engine, token):
             except ValueError as error:
                 self.send(400,{"error":str(error)})
             except Exception as error:
-                self.send(503,{"error":"料理夥伴暫時連不上，這輪結果請查看執行紀錄。可以稍後重試。", "error_type":type(error).__name__})
+                from .diagnostics import log_failure
+                info = log_failure(error, 'http_request')
+                self.send(503,{"error":info['message'], "error_info":info})
     return Handler
 
 
@@ -99,6 +101,8 @@ def main():
     if args.demo:
         store.action(Action(type="seed_demo",request_id="bootstrap-demo-v2").model_dump())
     engine = Engine(store,mode)
+    from .diagnostics import startup_probe
+    threading.Thread(target=startup_probe,args=(directory,mode),daemon=True,name='synthetic-model-probe').start()
     worker = threading.Thread(target=engine.work,daemon=True,name="retrieval-worker")
     worker.start()
     server = ThreadingHTTPServer(("127.0.0.1",args.port),make_handler(store,engine,token))

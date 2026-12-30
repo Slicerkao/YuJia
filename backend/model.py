@@ -51,11 +51,18 @@ class Model:
 
     def call(self, schema, instructions, content, web=False):
         started = time.perf_counter()
-        response = self.client.responses.parse(model=self.name, instructions=instructions,
-            input=[{"role": "user", "content": content}], text_format=schema,
-            tools=[{"type": "web_search"}] if web else [],
-            include=["web_search_call.action.sources"] if web else [],
-            max_output_tokens=3500, reasoning={"effort": "low"}, store=False)
+        try:
+            response = self.client.responses.parse(model=self.name, instructions=instructions,
+                input=[{"role": "user", "content": content}], text_format=schema,
+                tools=[{"type": "web_search"}] if web else [],
+                include=["web_search_call.action.sources"] if web else [],
+                max_output_tokens=3500, reasoning={"effort": "low"}, store=False)
+        except Exception as error:
+            from .diagnostics import log_failure
+            info = log_failure(error, schema.__name__)
+            self.calls.append({'stage':schema.__name__,'error_info':info,
+                'latency_ms':round((time.perf_counter()-started)*1000)})
+            raise
         self.calls.append({"stage": schema.__name__, "response_id": response.id,
             "model": response.model, "latency_ms": round((time.perf_counter()-started)*1000),
             "usage": response.usage.model_dump() if response.usage else None,

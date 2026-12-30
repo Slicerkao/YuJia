@@ -161,7 +161,9 @@ class Engine:
                 self.store.finish_reply(request["session_id"],request["request_id"],state["reply"],trace)
                 return {"session_id":request["session_id"],"trace_id":trace["id"]}
         except Exception as error:
-            trace.update(status="failed",error=type(error).__name__,latency_ms=round((time.perf_counter()-started)*1000))
+            from .diagnostics import error_info
+            trace.update(status="failed",error=type(error).__name__,error_info=error_info(error),
+                model_calls=model.calls,latency_ms=round((time.perf_counter()-started)*1000))
             with self.store.transaction() as db:
                 self.store.put_trace(db,trace)
             self.store.fail_request(request["request_id"])

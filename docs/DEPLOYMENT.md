@@ -1,8 +1,9 @@
 # Private chef beta deployment
 
-Deployment preparation: Render access is connected and Sam confirmed
-`秉聖's workspace`. No live service has been created. Docker image execution,
-cloud persistence, live-model connectivity and hosted traces remain unverified.
+Render access is connected and Sam confirmed `秉聖's workspace`. The service
+`yujia-private-beta-ilgv` is live. Docker build, application health and password
+challenge are verified. Full cloud persistence, successful live-model turns and
+hosted traces remain unverified; the first live user turn returned an API error.
 
 The Dockerfile builds Next.js and installs the pinned Python requirements. One
 container runs the existing loopback services plus an external password gateway.
@@ -58,6 +59,21 @@ v2.46.1 was downloaded and checksum-verified into ignored `work/tools`, but its
 platform validation needs a separate CLI login. Use the connected MCP Blueprint
 plan for platform-aware validation and review its concrete changes before apply.
 Disable Blueprint auto-sync as well as service auto-deploy for this first beta.
+
+### Safe model troubleshooting
+
+Provider failures now emit allowlisted status, code, parameter and exception type,
+without serializing exception messages/bodies, credentials or user input. The
+same safe category is attached to failed local traces and returned as a useful
+UI error (authentication, quota, rate limit, model access, schema/parameter, timeout).
+
+For an explicitly authorized paid synthetic check, set `YUJIA_STARTUP_PROBE_ID`
+to a new ASCII label. On startup it sends one short synthetic planning request,
+without loading user conversations, and logs passed/failed. A persistent marker
+prevents repeating that ID after restarts. Clear the setting after diagnosis;
+use a new ID only to request another check. The probe does not gate readiness,
+mutate chef drafts, or turn a failed model request into a rule-based conversation.
+20 Python tests (including diagnostic redaction and once-only probing) passed.
 
 As checked 2026-12-29, base compute is USD 7/month and the 1 GB disk is USD
 0.25/month (USD 7.25/month total before model usage, taxes and any workspace or
