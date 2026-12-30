@@ -48,6 +48,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS eval_cases(id TEXT PRIMARY KEY, data TEXT);
             CREATE TABLE IF NOT EXISTS eval_runs(id TEXT PRIMARY KEY, data TEXT);
             CREATE TABLE IF NOT EXISTS vectors(id TEXT PRIMARY KEY, hash TEXT, model TEXT, vector TEXT);
+            CREATE TABLE IF NOT EXISTS trace_feedback(trace_id TEXT PRIMARY KEY, data TEXT NOT NULL);
             """)
 
     def connect(self):
@@ -86,17 +87,43 @@ class Store:
             raise ValueError("找不到這段討論。")
         return json.loads(row[0])
 
-    def state(self):
+    def state(self, compact_traces=False):
         with self.connect() as db:
             sessions = [json.loads(r[0]) for r in db.execute("SELECT data FROM sessions")]
             dishes = [json.loads(r[0]) for r in db.execute("SELECT data FROM dishes")]
             jobs = [dict(json.loads(r["data"]), status=r["status"]) for r in db.execute("SELECT * FROM jobs")]
-            traces = [json.loads(r[0]) for r in db.execute("SELECT data FROM traces ORDER BY rowid DESC LIMIT 100")]
+            if compact_traces:
+                fields=('at','session_id','status','latency_ms','mode','prompt_version','input','observation','error','error_info')
+                projection="'id',id,"+','.join("'%s',json_extract(data,'$.%s')"%(f,f) for f in fields)
+                traces=[json.loads(r[0]) for r in db.execute('SELECT json_object('+projection+') FROM traces ORDER BY rowid DESC LIMIT 100')]
+            else:
+                traces = [json.loads(r[0]) for r in db.execute("SELECT data FROM traces ORDER BY rowid DESC LIMIT 100")]
             evals = [json.loads(r[0]) for r in db.execute("SELECT data FROM eval_cases ORDER BY rowid DESC")]
             runs = [json.loads(r[0]) for r in db.execute("SELECT data FROM eval_runs ORDER BY rowid DESC LIMIT 20")]
+            feedback = [json.loads(r[0]) for r in db.execute("SELECT data FROM trace_feedback ORDER BY rowid DESC")]
+        by_trace={f['trace_id']:f for f in feedback}
+        for trace in traces:
+            trace['feedback']=by_trace.get(trace['id'])
         return {"sessions": sorted(sessions, key=lambda s: s["updated_at"], reverse=True),
                 "dishes": sorted(dishes, key=lambda s: s["created_at"], reverse=True), "jobs": jobs,
-                "traces": traces, "eval_cases": evals, "eval_runs": runs}
+                "traces": traces, "eval_cases": evals, "eval_runs": runs, "feedback":feedback}
+
+    def feedback_export(self):
+        with self.connect() as db:
+            rows=db.execute('SELECT f.data,t.data FROM trace_feedback f JOIN traces t ON t.id=f.trace_id ORDER BY f.rowid').fetchall()
+            episodes=[{'feedback':json.loads(r[0]),'trace':json.loads(r[1])} for r in rows]
+        return {'schema_version':1,'exported_at':now(),'status':'observations; not reviewed eval ground truth',
+            'privacy':'Private prompts and conversation content included; review before sharing.', 'episodes':episodes}
+
+    def trace_detail(self, trace_id):
+        with self.connect() as db:
+            row=db.execute('SELECT data FROM traces WHERE id=?',(trace_id,)).fetchone()
+            if not row:
+                raise ValueError('找不到這段執行紀錄。')
+            trace=json.loads(row[0])
+            feedback=db.execute('SELECT data FROM trace_feedback WHERE trace_id=?',(trace_id,)).fetchone()
+            trace['feedback']=json.loads(feedback[0]) if feedback else None
+            return trace
 
     def reserve(self, request_id, payload):
         fingerprint = hashlib.sha256(encode(payload).encode()).hexdigest()
@@ -218,7 +245,7 @@ class Store:
             db.execute("UPDATE jobs SET status=?,data=? WHERE id=? AND status='running'", (status, encode(job), job["id"]))
 
     def artifacts(self, exclude_session=None):
-        state = self.state()
+        state = self.state(compact_traces=True)
         result = []
         for dish in state["dishes"]:
             result.append({"kind": "dish", "id": dish["id"], "title": dish["title"], "revision": dish["draft"]["revision"],
@@ -248,6 +275,26 @@ class Store:
                     result = {"session_id": self.create_session(db, action.get("title") or "新的料理討論")["id"]}
                 elif kind == "seed_demo":
                     result = self.seed(db)
+                elif kind == 'rate_trace':
+                    row=db.execute('SELECT data FROM traces WHERE id=?',(action.get('target_id'),)).fetchone()
+                    if not row:
+                        raise ValueError('找不到這段執行紀錄。')
+                    if action.get('rating') not in ('up','down') or len(action.get('comment',''))>4000:
+                        raise ValueError('請選擇喜歡或不喜歡，原因最多 4000 字。')
+                    trace=json.loads(row[0])
+                    old=db.execute('SELECT data FROM trace_feedback WHERE trace_id=?',(trace['id'],)).fetchone()
+                    previous=json.loads(old[0]) if old else None
+                    if action.get('feedback_revision',0)!=(previous['revision'] if previous else 0):
+                        raise Conflict('這輪回饋已在別處更新，請確認最新評分後再保存。')
+                    event={'rating':action['rating'],'comment':action.get('comment',''),'at':now()}
+                    feedback={'id':previous['id'] if previous else uid('feedback'),'trace_id':trace['id'],
+                        'session_id':trace['session_id'],'prompt_version':trace.get('prompt_version'),
+                        'tester':'owner','status':'unreviewed','revision':(previous['revision'] if previous else 0)+1,
+                        'created_at':previous['created_at'] if previous else now(),'updated_at':event['at'],
+                        'rating':event['rating'],'comment':event['comment'],
+                        'history':(previous['history'] if previous else [])+[event]}
+                    db.execute('INSERT OR REPLACE INTO trace_feedback VALUES (?,?)',(trace['id'],encode(feedback)))
+                    result={'feedback':feedback}
                 elif kind == "curate_trace":
                     row = db.execute("SELECT data FROM traces WHERE id=?", (action["target_id"],)).fetchone()
                     if not row:
@@ -257,6 +304,9 @@ class Store:
                         "initial_state": trace.get("initial_state"), "input": trace.get("input"),
                         "observed": trace.get("result"), "rubric": action.get("text") or "請人工補上成功條件。",
                         "created_at": now(), "privacy": "local_only; review and de-identify before export"}
+                    feedback=db.execute('SELECT data FROM trace_feedback WHERE trace_id=?',(trace['id'],)).fetchone()
+                    case['tester_feedback']=json.loads(feedback[0]) if feedback else None
+                    case['prompt_version']=trace.get('prompt_version')
                     db.execute("INSERT INTO eval_cases VALUES (?,?)", (case["id"], encode(case)))
                     result = {"case_id": case["id"]}
                 elif kind in ("record_cook", "set_stage"):

@@ -39,9 +39,20 @@ def make_handler(store, engine, token):
                 return self.send(401,{"error":"Unauthorized"})
             if self.path == "/health":
                 return self.send(200,{"ok":True,"mode":engine.mode})
+            if self.path == '/feedback-export':
+                return self.send(200,store.feedback_export())
+            if self.path.startswith('/trace?'):
+                from urllib.parse import urlsplit, parse_qs
+                trace_id=parse_qs(urlsplit(self.path).query).get('trace_id',[''])[0]
+                if not trace_id or len(trace_id)>120:
+                    return self.send(400,{'error':'需要 trace ID。'})
+                try:
+                    return self.send(200,store.trace_detail(trace_id))
+                except ValueError:
+                    return self.send(404,{'error':'找不到這段執行紀錄。'})
             if self.path != "/state":
                 return self.send(404,{"error":"Not found"})
-            state = store.state()
+            state = store.state(compact_traces=True)
             state["runtime"] = {"mode":engine.mode,"framework":"Python LangGraph","model":engine.model_factory().name,
                 "tracing":os.getenv("LANGSMITH_TRACING", "false").lower()=="true" and bool(os.getenv("LANGSMITH_API_KEY")),
                 "storage":"SQLite","prompt_version":"chef-v2.1"}

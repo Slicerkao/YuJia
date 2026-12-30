@@ -35,13 +35,24 @@ async function main(){
     assert.equal((await fetch(base+'/copilot',{headers})).status,200);
     assert.equal((await fetch(base+'/visit',{headers})).status,404);
     const created=await post('action',{type:'create_session',request_id:randomUUID()});
-    await post('turn',{session_id:created.session_id,request_id:randomUUID(),text:'想做茴香味噌羊肉，這次不加奶。',images:[],web_search:false});
+    const turn=await post('turn',{session_id:created.session_id,request_id:randomUUID(),text:'想做茴香味噌羊肉，這次不加奶。',images:[],web_search:false});
     const state=await (await fetch(base+'/api/chef-v2/state',{headers})).json();
     const session=state.sessions.find(s=>s.id===created.session_id);
     assert.ok(session.draft.claims.some(c=>c.text.includes('不加奶')));
     const saved=await post('action',{type:'save_dish',session_id:session.id,expected_revision:session.revision,request_id:randomUUID()});
     assert.ok(saved.dish_id);
-    console.log('PASS: authenticated gateway -> production Next.js -> Python; mock draft and save; legacy routes blocked.');
+    await post('action',{type:'rate_trace',target_id:turn.trace_id,rating:'down',comment:'合成回饋：需要更具體的步驟',feedback_revision:0,request_id:randomUUID()});
+    const trace=await (await fetch(base+'/api/chef-v2/trace?trace_id='+encodeURIComponent(turn.trace_id),{headers})).json();
+    assert.equal(trace.feedback.rating,'down');assert.ok(trace.events.length);
+    assert.equal((await fetch(base+'/api/chef-v2/feedback-export')).status,401);
+    const exported=await (await fetch(base+'/api/chef-v2/feedback-export',{headers})).json();
+    assert.equal(exported.episodes[0].trace.id,turn.trace_id);
+    assert.equal(exported.episodes[0].feedback.comment,'合成回饋：需要更具體的步驟');
+    if(process.env.YUJIA_SMOKE_BROWSER==='true'){
+      const {runBrowser}=require('./feedback-browser-smoke.cjs');
+      await runBrowser(base,password);
+    }
+    console.log('PASS: authenticated gateway -> production Next.js -> Python; draft/save, feedback, trace detail, private export; legacy routes blocked.');
   }finally{
     await new Promise(r=>gateway.close(r));
     await writeFile(stopFile,'stop');

@@ -6,8 +6,8 @@ export const runtime = "nodejs";
 export const maxDuration = 180;
 
 async function proxy(request: NextRequest, operation: string) {
-  if (!["state", "action", "turn", "health"].includes(operation)) return NextResponse.json({error:"Not found"},{status:404});
-  if ((request.method === "GET") !== ["state","health"].includes(operation)) return NextResponse.json({error:"Method not allowed"},{status:405});
+  if (!["state", "action", "turn", "health", "feedback-export", "trace"].includes(operation)) return NextResponse.json({error:"Not found"},{status:404});
+  if ((request.method === "GET") !== ["state","health","feedback-export","trace"].includes(operation)) return NextResponse.json({error:"Method not allowed"},{status:405});
   const origin = request.headers.get("origin");
   // A reverse proxy reaches Next on loopback; its internal URL is not the
   // browser's HTTPS origin. Hosted startup provides the canonical public origin.
@@ -18,7 +18,9 @@ async function proxy(request: NextRequest, operation: string) {
   try {
     const dataDir = process.env.YUJIA_V2_DATA_DIR || path.join(process.cwd(),".data","v2");
     const token = (await readFile(path.join(dataDir,"backend.token"),"utf8")).trim();
-    const response = await fetch(`http://127.0.0.1:${process.env.YUJIA_V2_PORT || "8012"}/${operation}`, {
+    const traceId=new URL(request.url).searchParams.get("trace_id")||"";
+    const suffix=operation==="trace"?`?trace_id=${encodeURIComponent(traceId)}`:"";
+    const response = await fetch(`http://127.0.0.1:${process.env.YUJIA_V2_PORT || "8012"}/${operation}${suffix}`, {
       method:request.method, headers:{"content-type":"application/json","authorization":`Bearer ${token}`},
       body:request.method === "POST" ? await request.text() : undefined,
       signal:AbortSignal.timeout(175_000), cache:"no-store"

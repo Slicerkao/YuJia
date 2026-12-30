@@ -99,6 +99,7 @@ class Engine:
             return cached
         started = time.perf_counter()
         trace = {"id":uid("trace"),"at":now(),"session_id":request["session_id"],"mode":self.mode,
+                 "trace_schema_version":2,
                  "prompt_version":PROMPT_VERSION,"input":{k:v for k,v in request.items() if k != "images"},
                  "image_count":len(request["images"]),"events":[],"status":"running"}
         model = self.model_factory()
@@ -193,7 +194,9 @@ class Engine:
                 continue
             started = time.perf_counter()
             job_trace = {"id":uid("trace"),"at":now(),"session_id":job["session_id"],"mode":self.mode,
+                "prompt_version":PROMPT_VERSION,"trace_schema_version":2,
                 "parent_trace_id":job["trace_id"],"input":{"text":"回想："+job["query"]},"initial_state":{},"events":[]}
+            ranker=None
             try:
                 artifacts = self.store.artifacts(job["session_id"])
                 candidates, method = self.search(job["query"], artifacts)
@@ -211,7 +214,9 @@ class Engine:
             except Exception as error:
                 job.update(error=type(error).__name__,recap="找草稿時暫時中斷，你可以重試，討論不受影響。",finished_at=now())
                 self.store.settle_job(job,"failed")
-                job_trace.update(status="failed",error=type(error).__name__)
+                from .diagnostics import error_info
+                job_trace.update(status="failed",error=type(error).__name__,error_info=error_info(error),
+                    model_calls=ranker.calls if ranker else [])
             with self.store.transaction() as db:
                 self.store.put_trace(db,job_trace)
 

@@ -11,12 +11,36 @@ type Message = {id:string;role:string;text:string;images?:string[];trace_id?:str
 type Session = {id:string;title:string;revision:number;summary:string;draft:Draft|null;messages:Message[];references:Reference[];saved:{dish_id:string;draft_revision:number}[];history:unknown[]};
 type Job = {id:string;session_id:string;status:string;query:string;candidate?:Artifact;recap?:string;method?:string;error?:string};
 type Dish = Artifact & {created_at:string;derived_from:Reference[];stage:string;cook_records?:{text:string;at:string}[]};
-type Trace = {id:string;at:string;session_id:string;status:string;latency_ms?:number;mode:string;prompt_version?:string;observation?:{draft_before:number|null;draft_after:number|null;added:number;removed:number;revised:number;alternatives_added:number;rejected:number;retrieval_queued:boolean};error_info?:{message:string};input?:{text:string};events?:unknown[];result?:{draft:Draft;decisions:{action:string;reason:string;edit:{text:string}}[];reply:string};initial_state?:unknown;model_calls?:unknown[];error?:string};
+type Feedback = {id:string;trace_id:string;rating:"up"|"down";comment:string;revision:number;updated_at:string;prompt_version?:string;status:string};
+type ModelCall = {stage:string;model?:string;latency_ms?:number;request?:{instructions?:string;input?:unknown;text?:unknown;declared_output_schema?:unknown};request_source?:string;parsed_output?:unknown;output_text?:string;usage?:unknown;error_info?:{message:string}};
+type Trace = {id:string;at:string;session_id:string;status:string;latency_ms?:number;mode:string;prompt_version?:string;observation?:{draft_before:number|null;draft_after:number|null;added:number;removed:number;revised:number;alternatives_added:number;rejected:number;retrieval_queued:boolean};error_info?:{message:string};input?:{text:string};events?:unknown[];result?:{draft:Draft;decisions:{action:string;reason:string;edit:{text:string}}[];reply:string};initial_state?:unknown;model_calls?:ModelCall[];error?:string};
 type EvalCase = {id:string;trace_id:string;status:string;rubric:string};
 type EvalRun = {id:string;at:string;mode:string;passed:number;total:number;cases:{id:string;passed:boolean;detail:string}[]};
-type Workspace = {sessions:Session[];dishes:Dish[];jobs:Job[];traces:Trace[];eval_cases:EvalCase[];eval_runs?:EvalRun[];runtime:{mode:string;framework:string;model:string;tracing:boolean;storage:string;offline_preview?:boolean}};
+type Workspace = {sessions:Session[];dishes:Dish[];jobs:Job[];traces:Trace[];feedback?:Feedback[];eval_cases:EvalCase[];eval_runs?:EvalRun[];runtime:{mode:string;framework:string;model:string;tracing:boolean;storage:string;offline_preview?:boolean}};
 const kindLabels:Record<string,string> = {sensory_target:"想要的味道",ingredient:"食材與角色",technique:"做法",constraint:"保留的限制",decision:"已定方向",open_question:"還想試試"};
 const sourceLabels:Record<string,string> = {chef_directive:"你說的",reference:"來自參考",ai_suggestion:"Copilot 提案",tentative:"討論中"};
+const stageLabels:Record<string,string> = {Plan:"本輪理解與編輯提案",Review:"Chef 授權審查",Reply:"最終回覆生成",Match:"搜尋候選選擇"};
+const nodeLabels:Record<string,string> = {load_context:"組合上下文",plan:"本輪理解與編輯提案",review_and_validate:"審查與驗證",commit:"交易式寫入",respond:"產生最終回覆"};
+
+function FeedbackControl({entry,disabled,onSave}:{entry?:Feedback;disabled:boolean;onSave:(rating:"up"|"down",comment:string,revision:number)=>Promise<boolean>}) {
+  const [note,setNote]=useState(entry?.comment||"");
+  const [dirty,setDirty]=useState(false);
+  const [expanded,setExpanded]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const [status,setStatus]=useState("");
+  useEffect(()=>{if(!dirty)setNote(entry?.comment||"");},[entry?.revision,entry?.comment,dirty]);
+  async function save(rating:"up"|"down"){
+    setSaving(true);setStatus("");
+    try {if(await onSave(rating,note,entry?.revision||0)){setDirty(false);setStatus("已保存測試回饋");setExpanded(true);}else setStatus("尚未保存，請確認錯誤後重試。");}
+    finally{setSaving(false);}
+  }
+  return <div className={styles.feedback}>
+    <div className={styles.inlineActions}><span>內測回饋</span><button type="button" aria-label="這輪有幫助" aria-pressed={entry?.rating==="up"} disabled={disabled||saving} onClick={()=>save("up")}>👍</button><button type="button" aria-label="這輪沒有幫助" aria-pressed={entry?.rating==="down"} disabled={disabled||saving} onClick={()=>save("down")}>👎</button><button type="button" onClick={()=>setExpanded(!expanded)}>{expanded?"收起原因":"寫原因"}</button></div>
+    {expanded&&<div><label>你的觀察與原因（選填）<textarea aria-label="測試回饋原因" value={note} maxLength={4000} onChange={e=>{setNote(e.target.value);setDirty(true);}} placeholder="例如：我說好之後，仍重複問要不要整理配方。"/></label><button type="button" disabled={disabled||saving||!entry?.rating||!dirty} onClick={()=>entry&&save(entry.rating)}>保存原因</button>{!entry&&<small>先選 👍 或 👎，會一起保存原因。</small>}</div>}
+    {entry&&<small>{entry.rating==="up"?"👍 有幫助":"👎 沒有幫助"} · 已記錄，尚未人工整理成 eval</small>}
+    {status&&<small role="status">{status}</small>}
+  </div>;
+}
 
 function Icon({name,size=20}:{name:string;size?:number}) {
   const paths:Record<string,React.ReactNode> = {
@@ -46,6 +70,9 @@ export default function ChefV2() {
   const [inspect,setInspect] = useState(false);
   const [tab,setTab] = useState("traces");
   const [selectedTrace,setSelectedTrace] = useState<string|null>(null);
+  const [traceDetail,setTraceDetail]=useState<Trace|null>(null);
+  const [traceError,setTraceError]=useState("");
+  const [feedbackFilter,setFeedbackFilter]=useState("all");
   const [dish,setDish] = useState<Dish|null>(null);
   const [draftOpen,setDraftOpen] = useState(true);
   const bottom = useRef<HTMLDivElement>(null);
@@ -68,6 +95,14 @@ export default function ChefV2() {
   useEffect(()=>{const id=new URLSearchParams(window.location.search).get("session");if(id)setActive(id);},[]);
   useEffect(()=>{bottom.current?.scrollIntoView({behavior:"smooth",block:"nearest"});},[session?.messages.length,sending]);
   useEffect(()=>{if(toast){const timer=setTimeout(()=>setToast(""),4500);return()=>clearTimeout(timer);}},[toast]);
+  useEffect(()=>{
+    if(!inspect||!selectedTrace)return;
+    const controller=new AbortController();setTraceDetail(null);setTraceError("");
+    fetch(`/api/chef-v2/trace?trace_id=${encodeURIComponent(selectedTrace)}`,{cache:"no-store",signal:controller.signal})
+      .then(async response=>{const value=await response.json();if(!response.ok)throw new Error(value.error||"讀取紀錄失敗");return value;})
+      .then(value=>setTraceDetail(value)).catch(e=>{if(!controller.signal.aborted)setTraceError(e.message);});
+    return()=>controller.abort();
+  },[inspect,selectedTrace]);
 
   async function post(operation:string,body:unknown) {
     const response = await fetch(`/api/chef-v2/${operation}`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
@@ -116,7 +151,19 @@ export default function ChefV2() {
       setImages(old=>[...old,...values]);
     } catch(e){setError((e as Error).message);}
   }
-  const trace = data?.traces.find(t=>t.id===selectedTrace);
+  const trace = traceDetail?.id===selectedTrace?traceDetail:null;
+  const feedbackFor=(id:string)=>data?.feedback?.find(f=>f.trace_id===id);
+  async function rateTrace(id:string,rating:"up"|"down",comment:string,revision:number){
+    return !!(await action("rate_trace",{target_id:id,rating,comment,feedback_revision:revision}));
+  }
+  async function exportFeedback(){
+    try{
+      const response=await fetch('/api/chef-v2/feedback-export',{cache:'no-store'});
+      if(!response.ok)throw new Error('回饋匯出失敗');
+      const blob=new Blob([JSON.stringify(await response.json(),null,2)],{type:'application/json'});
+      const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='yujia-feedback-traces.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch(e){setError(e instanceof Error?e.message:'匯出失敗');}
+  }
 
   return <div className={styles.app}>
     <aside className={styles.sidebar}>
@@ -164,6 +211,7 @@ export default function ChefV2() {
             {session?.messages.map(m=><article key={m.id} className={`${styles.message} ${m.role==="chef"?styles.chefMessage:m.role==="system"?styles.systemMessage:""}`}>
               <div className={styles.messageLabel}>{m.role==="chef"?"你":m.role==="system"?"料理簿":"有家 Copilot"}{m.trace_id&&<button onClick={()=>{setSelectedTrace(m.trace_id!);setInspect(true);setTab("traces");}}>查看紀錄 ↗</button>}</div>
               <div className={styles.messageBody}>{m.text}</div>{m.sources?.length?<div className={styles.webSources}>{m.sources.filter(s=>/^https?:\/\//.test(s.url)).map((s,i)=><a key={i} href={s.url} target="_blank" rel="noreferrer">{s.title} ↗</a>)}</div>:null}{m.images?.length?<div className={styles.photoStrip}>{m.images.map((src,i)=><img key={i} src={src} alt={`料理討論照片 ${i+1}`}/>)}</div>:null}
+              {m.role==="copilot"&&m.trace_id&&<FeedbackControl entry={feedbackFor(m.trace_id)} disabled={busy} onSave={(rating,note,rev)=>rateTrace(m.trace_id!,rating,note,rev)}/>}
             </article>)}
             {jobs.map(job=><div key={job.id} className={styles.recallCard}>
               <div className={styles.recallLabel}><Icon name="search" size={17}/>{["queued","running"].includes(job.status)?"正在翻翻料理簿…":job.status==="awaiting"?"找到一段以前的方向":"這次搜尋的回話"}</div>
@@ -195,18 +243,29 @@ export default function ChefV2() {
 
     {inspect&&<div className={styles.overlay} onClick={()=>setInspect(false)}><section className={styles.inspector} onClick={e=>e.stopPropagation()}>
       <header><div><span className={styles.eyebrow}>ENGINEERING WORKBENCH</span><h2>看見每一次決定</h2></div><button aria-label="關閉工作台" onClick={()=>setInspect(false)}><Icon name="close"/></button></header>
-      <div className={styles.runtime}><span>{data?.runtime.framework}</span><span>{data?.runtime.storage}</span><span>{data?.runtime.mode==="openai"?data.runtime.model:"規則示範 · 無模型呼叫"}</span><span>LangSmith {data?.runtime.tracing?"已啟用 · 需在平台確認送達":"未連接 · 本機紀錄可用"}</span></div>
-      <nav className={styles.tabs}>{[["traces","執行紀錄"],["evals","評估案例"],["architecture","系統與界線"]].map(([id,label])=><button key={id} className={tab===id?styles.tabActive:""} onClick={()=>setTab(id)}>{label}</button>)}</nav>
+      <div className={styles.runtime}><span>{data?.runtime.framework}</span><span>{data?.runtime.storage}</span><span>{data?.runtime.mode==="openai"?data.runtime.model:"規則示範 · 無模型呼叫"}</span><span>LangSmith {data?.runtime.tracing?"已啟用 · 需在平台確認送達":"未連接 · 站內紀錄可用"}</span></div>
+      <nav className={styles.tabs}>{[["traces","執行紀錄"],["feedback","測試回饋"],["evals","評估案例"],["architecture","系統與界線"]].map(([id,label])=><button key={id} className={tab===id?styles.tabActive:""} onClick={()=>setTab(id)}>{label}</button>)}</nav>
       <div className={styles.inspectorBody}>{tab==="traces"?<div className={styles.traceLayout}><div className={styles.traceList}>{data?.traces.map(t=><button key={t.id} className={trace?.id===t.id?styles.traceActive:""} onClick={()=>setSelectedTrace(t.id)}><b>{t.status==="completed"?"✓":"!"} {t.input?.text.slice(0,35)||"料理討論"}</b><small>{t.mode} · {((t.latency_ms||0)/1000).toFixed(2)}s · {t.at.slice(11,19)} UTC</small></button>)}{!data?.traces.length&&<p>傳一則訊息，就會留下第一段紀錄。</p>}</div><div className={styles.traceDetail}>{trace?<>
         <h3>{trace.input?.text}</h3><span className={styles.code}>{trace.id} · {trace.prompt_version||"舊版 prompt"}</span>
+        <FeedbackControl key={trace.id} entry={feedbackFor(trace.id)} disabled={busy} onSave={(rating,note,rev)=>rateTrace(trace.id,rating,note,rev)}/>
         {trace.error&&<p role="alert">{trace.error_info?.message||trace.error}</p>}
         {trace.observation?<div className={styles.decision}><b>這輪實際做了什麼</b><p>草稿 {trace.observation.draft_before==null?"尚未建立":`r${trace.observation.draft_before}`} → {trace.observation.draft_after==null?"尚未建立":`r${trace.observation.draft_after}`}</p><p>新增 {trace.observation.added} 項 · 修改 {trace.observation.revised} 項 · 移除 {trace.observation.removed} 項</p><p>新增替代方案 {trace.observation.alternatives_added} 項 · 拒絕 {trace.observation.rejected} 項 · {trace.observation.retrieval_queued?"已排入背景搜尋":"未排入背景搜尋"}</p><small>這些數字來自實際前後狀態；完成執行不代表回答品質通過。</small></div>:<p className={styles.muted}>此紀錄尚無新版摘要，可展開下方節點與上下文查看。</p>}
         {trace.result?.reply&&<details><summary>最終回覆</summary><p className={styles.messageBody}>{trace.result.reply}</p></details>}
-        <div className={styles.inlineActions}><button className={styles.secondary} disabled={busy} onClick={()=>{const rubric=window.prompt("這段互動的成功條件是什麼？","保留 Chef 的限制；只有明確授權才更新，回覆符合實際套用結果。 ");if(rubric)action("curate_trace",{target_id:trace.id,text:rubric}).then(r=>{if(r){setTab("evals");setToast("已建立待人工審查的本機評估案例。");}});}}>整理成評估案例</button><button onClick={()=>{const blob=new Blob([JSON.stringify(trace,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=`${trace.id}.json`;a.click();URL.revokeObjectURL(url);}}>下載紀錄</button></div>
+        <div className={styles.inlineActions}><button className={styles.secondary} disabled={busy} onClick={()=>{const rubric=window.prompt("這段互動的成功條件是什麼？","保留 Chef 的限制；只有明確授權才更新，回覆符合實際套用結果。 ");if(rubric)action("curate_trace",{target_id:trace.id,text:rubric}).then(r=>{if(r){setTab("evals");setToast("已建立待人工審查的本機評估案例。");}});}}>整理成評估案例</button><button onClick={()=>{const blob=new Blob([JSON.stringify({...trace,feedback:feedbackFor(trace.id)||null},null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=`${trace.id}.json`;a.click();URL.revokeObjectURL(url);}}>下載紀錄</button></div>
         {trace.result?.decisions.map((d,i)=><div key={i} className={styles.decision}><b>{d.action}</b><p>{d.edit.text}</p><small>{d.reason}</small></div>)}
         <details><summary>這輪收到的上下文</summary><pre>{JSON.stringify(trace.initial_state,null,2)}</pre></details>
-        {trace.events?.map((e,i)=><details key={i}><summary>{Object.keys((e as {nodes:object}).nodes||{}).join(", ")}</summary><pre>{JSON.stringify(e,null,2)}</pre></details>)}<details><summary>模型用量與外部來源</summary><pre>{JSON.stringify(trace.model_calls||[],null,2)}</pre></details>
-      </>:<p>選一段互動，查看輸入、提案、驗證與實際狀態。</p>}</div></div>:tab==="evals"?<>
+        {trace.events?.map((e,i)=><details key={i}><summary>{Object.keys((e as {nodes:object}).nodes||{}).map(k=>`${k} · ${nodeLabels[k]||k}`).join(", ")}</summary><pre>{JSON.stringify(e,null,2)}</pre></details>)}
+        <h3>模型呼叫：Prompt、輸入與輸出</h3>
+        {trace.model_calls?.map((call,i)=><details key={i}><summary>{i+1}. {stageLabels[call.stage]||call.stage} · {call.model||"模型"} · {((call.latency_ms||0)/1000).toFixed(2)}s</summary>
+          {call.request?<><small>{call.request_source}；圖片內容不包含在這份文字紀錄。</small><details><summary>高優先級指令 instructions</summary><pre>{call.request.instructions}</pre></details><details><summary>實際輸入 input（含動態 context）</summary><pre>{JSON.stringify(call.request.input,null,2)}</pre></details><details><summary>輸出契約 schema</summary><pre>{JSON.stringify(call.request.text||call.request.declared_output_schema,null,2)}</pre></details><details><summary>完整請求參數（無憑證）</summary><pre>{JSON.stringify(call.request,null,2)}</pre></details><details><summary>文字回應與解析結果</summary><pre>{call.output_text}</pre><pre>{JSON.stringify(call.parsed_output,null,2)}</pre></details></>:<p>舊紀錄沒有保存完整 prompt，不能事後推定當時的內容。</p>}
+          {call.error_info&&<p>{call.error_info.message}</p>}<details><summary>用量與呼叫資訊</summary><pre>{JSON.stringify({...call,request:undefined,output_text:undefined,parsed_output:undefined},null,2)}</pre></details>
+        </details>)}
+      </>:<p role={traceError?"alert":undefined}>{traceError||(selectedTrace?"正在讀取完整紀錄…":"選一段互動，查看輸入、提案、驗證與實際狀態。")}</p>}</div></div>:tab==="feedback"?<>
+        <h3>測試者回饋 · {data?.feedback?.length||0} 輪</h3><p>回饋與原因綁定原始 trace，保留修改歷史；不會送進料理對話或自動當作標準答案。</p>
+        <div className={styles.inlineActions}><label>評分 <select aria-label="篩選測試回饋" value={feedbackFilter} onChange={e=>setFeedbackFilter(e.target.value)}><option value="all">全部</option><option value="down">👎 沒有幫助</option><option value="up">👍 有幫助</option></select></label><button onClick={exportFeedback}>匯出全部回饋與 traces</button></div><p className={styles.muted}>匯出包含完整私人文字與 prompt，分享或整理成 eval 前請先審查。</p>
+        {[...(data?.feedback||[])].filter(f=>feedbackFilter==="all"||f.rating===feedbackFilter).sort((a,b)=>b.updated_at.localeCompare(a.updated_at)).map(f=><div key={f.id} className={styles.decision}><b>{f.rating==="up"?"👍 有幫助":"👎 沒有幫助"} · {f.prompt_version||"舊版"}</b><p className={styles.messageBody}>{f.comment||"尚未填寫原因"}</p><small>{f.trace_id} · r{f.revision} · 待人工審查</small><button onClick={()=>{setSelectedTrace(f.trace_id);setTab("traces");}}>查看這輪紀錄</button></div>)}
+        {!data?.feedback?.length&&<p>在對話回覆下點 👍／👎，就能留下第一筆回饋。</p>}
+      </>:tab==="evals"?<>
         <h3>從真實互動留下可重現的問題</h3><p>案例包含當時的草稿、訊息與觀察結果。成功條件要經人工審查；觀察到的答案不是標準答案。</p>
         <div className={styles.inlineActions}><button className={styles.primary} disabled={busy} onClick={()=>action("run_demo_eval").then(r=>{if(r)setToast(`示範評估完成：${r.passed}/${r.total}`);})}>執行流程回歸評估 · 無 API 費用</button></div>
         {data?.eval_runs?.map(run=><div className={styles.evalRun} key={run.id}><h3>{run.passed}/{run.total} <small>{run.mode} · {run.at.slice(0,10)}</small></h3>{run.cases.map(c=><div key={c.id}><span>{c.passed?"✓":"✕"}</span><b>{c.id}</b><small>{c.detail}</small></div>)}</div>)}

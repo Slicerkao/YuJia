@@ -35,13 +35,16 @@ class Turn(StrictModel):
 class Action(StrictModel):
     type: Literal["create_session", "save_dish", "accept_reference", "dismiss_reference", "remove_reference",
                   "edit_claim", "review_claim", "retry_job", "seed_demo", "curate_trace", "attach_dish",
-                  "record_cook", "set_stage", "run_demo_eval"]
+                  "record_cook", "set_stage", "run_demo_eval", "rate_trace"]
     session_id: str | None = None
     request_id: str = Field(min_length=8, max_length=120)
     expected_revision: int | None = None
     title: str | None = Field(default=None, max_length=160)
     target_id: str | None = Field(default=None, max_length=120)
     text: str | None = Field(default=None, max_length=2000)
+    rating: Literal['up','down'] | None = None
+    comment: str = Field(default='',max_length=4000)
+    feedback_revision: int = Field(default=0,ge=0)
 
 
 class Reply(StrictModel):

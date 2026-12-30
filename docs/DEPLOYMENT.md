@@ -92,6 +92,42 @@ real owner sessions. Its heuristic development checks need human calibration.
 Clear both probe settings after verification. LangSmith cloud tracing remains
 unconfigured until an owner-supplied key and explicit tracing opt-in are provided.
 
+### Tester feedback and complete text prompts
+
+Copilot replies and the trace inspector now offer thumbs up/down and an optional
+freeform reason. Clicking a thumb saves immediately; writing a reason requires
+Save reason. Feedback is stored separately from traces, linked by trace/session
+ID and prompt version, with one current owner rating and an append-only revision
+history. Request receipts deduplicate retries and feedback revisions reject stale
+edits. Ratings never change session revisions or enter the model's context.
+
+The workbench feedback tab filters up/down and exports all rated episodes with
+full traces, including traces older than the latest 100 list entries. The export
+is a private observation bundle, not an eval dataset with validated gold answers.
+Explicit curation snapshots tester feedback into a case marked needs_review.
+
+Each structured model call records instructions, inputs, model parameters and
+output schema from the actual SDK HTTP JSON body, plus visible output text,
+parsed output, usage and safe errors. HTTP headers/credentials and image payloads
+are not recorded. If the SDK did not send a request, the record explicitly labels
+its pre-SDK configuration instead. Older traces cannot recover missing prompts.
+No hidden reasoning is collected. This data remains on the private Render disk;
+LangSmith export is not enabled by this change.
+
+State polling returns compact trace metadata. Authenticated `/trace?trace_id=...`
+loads a complete trace only on demand; `/feedback-export` returns all rated pairs.
+All endpoints retain the gateway and Python bearer checks. Full prompts contain
+private conversation material, so review downloaded bundles before sharing.
+
+Verification: 29 Python tests, 19 TypeScript tests, two gateway tests, production
+build and the real gateway/Next/Python mock feedback/export HTTP smoke passed.
+Optional phone-width browser check: set `YUJIA_SMOKE_BROWSER=true` and
+`V2_PLAYWRIGHT_MODULE` to Playwright before running the hosted HTTP smoke.
+This check passed at 390px width: rating, reason save, trace drill-down, filtering
+and private JSON download, with no page errors. The local test uses a request
+transport adapter to emulate HTTPS-origin forwarding; production origin checks
+are unchanged. It is not a physical-phone or live-credential browser test.
+
 As checked 2026-12-29, base compute is USD 7/month and the 1 GB disk is USD
 0.25/month (USD 7.25/month total before model usage, taxes and any workspace or
 other usage charges). See https://render.com/pricing and review the actual plan.

@@ -61,9 +61,11 @@ def startup_probe(directory, mode):
             print(json.dumps({'event':'synthetic_acceptance_probe',**result},ensure_ascii=True),flush=True)
             return
         from .model import Model
-        Model(mode).plan({'CURRENT_MESSAGE':'合成部署連線測試：請簡短問候，不建立料理草稿。',
+        model=Model(mode)
+        model.plan({'CURRENT_MESSAGE':'合成部署連線測試：請簡短問候，不建立料理草稿。',
             'summary':'', 'recentMessages':[], 'currentDraft':None, 'acceptedReferences':[],
             'image_count':0, 'revision':0}, [], False)
-        print(json.dumps({'event':'synthetic_model_probe','status':'passed'}),flush=True)
+        captured=bool(model.calls and model.calls[0].get('request_source','').startswith('sdk_http_body'))
+        print(json.dumps({'event':'synthetic_model_probe','status':'passed','prompt_capture_verified':captured}),flush=True)
     except Exception as error:
         log_failure(error, 'synthetic_startup_probe')

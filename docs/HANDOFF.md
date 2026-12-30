@@ -8,6 +8,12 @@ real user model turn failed; provider connectivity/response behavior remains und
 investigation. Safe provider diagnostics and an opt-in synthetic startup probe
 were added so the failure can be classified without logging keys or conversations.
 
+Latest: replacement key passed the real structured-planning connection probe.
+Prompt v2.2's synthetic short-acceptance regression passed all five development
+checks through the real graph. Tester thumbs/reasons, feedback export and on-demand
+complete model request/response inspection are implemented; see DEPLOYMENT.md.
+Feedback stays separate from agent context and requires review before eval use.
+
 ## V2 update — 2026-12-28
 
 The current `/copilot` page is now the Python LangGraph chef v2. Read

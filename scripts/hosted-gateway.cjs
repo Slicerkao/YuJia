@@ -29,7 +29,7 @@ function createGateway({username, password, origin, upstreamPort=3012}) {
       res.writeHead(403); return res.end('Origin rejected');
     }
     if (pathname === '/') { res.writeHead(302,{Location:'/copilot'});return res.end(); }
-    if (!(pathname === '/copilot' || /^\/api\/chef-v2\/(state|action|turn|health)$/.test(pathname) || pathname.startsWith('/_next/static/') || pathname === '/favicon.ico')) {
+    if (!(pathname === '/copilot' || /^\/api\/chef-v2\/(state|action|turn|health|feedback-export|trace)$/.test(pathname) || pathname.startsWith('/_next/static/') || pathname === '/favicon.ico')) {
       res.writeHead(404); return res.end('Not found');
     }
     const headers={...req.headers,host:canonical.host,'x-forwarded-host':canonical.host,'x-forwarded-proto':'https'};

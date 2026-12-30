@@ -32,6 +32,16 @@ recall_query 僅在本輪明確要求找/回想/接續之前草稿或料理時�
 """
 
 
+def trace_payload(value):
+    if isinstance(value,dict):
+        if value.get('type')=='input_image':
+            return {'type':'input_image','detail':value.get('detail'),'image_omitted':True}
+        return {k:trace_payload(v) for k,v in value.items()}
+    if isinstance(value,list):
+        return [trace_payload(v) for v in value]
+    return deepcopy(value)
+
+
 class Review(BaseModel):
     model_config = ConfigDict(extra="forbid")
     authorized: list[bool]
@@ -47,32 +57,50 @@ class Model:
         self.mode = mode
         self.name = os.getenv("OPENAI_COPILOT_MODEL") or os.getenv("OPENAI_MODEL") or "gpt-5.6-luna"
         self.calls = []
+        self._active_call = None
         self.client = None
         if mode == "openai":
-            from openai import OpenAI
-            self.client = OpenAI(timeout=50, max_retries=0)
+            from openai import OpenAI, DefaultHttpxClient
+            self.client = OpenAI(timeout=50, max_retries=0,
+                http_client=DefaultHttpxClient(event_hooks={'request':[self.capture_request]}))
+
+    def capture_request(self, request):
+        if self._active_call is not None:
+            # Read JSON body only. Never record HTTP headers or credentials.
+            self._active_call['request']=trace_payload(json.loads(request.content))
+            self._active_call['request_source']='sdk_http_body; image payloads omitted'
 
     def call(self, schema, instructions, content, web=False):
         started = time.perf_counter()
+        record={'stage':schema.__name__,'prompt_version':PROMPT_VERSION,'model':self.name,
+            'request':{'instructions':instructions,'input':trace_payload([{'role':'user','content':content}]),
+                'declared_output_schema':schema.model_json_schema(),
+                'reasoning':{'effort':'low'},'max_output_tokens':3500,
+                'tools':[{'type':'web_search'}] if web else [],'store':False},
+            'request_source':'pre_sdk; image payloads omitted'}
+        self.calls.append(record)
+        self._active_call=record
         try:
             response = self.client.responses.parse(model=self.name, instructions=instructions,
                 input=[{"role": "user", "content": content}], text_format=schema,
                 tools=[{"type": "web_search"}] if web else [],
                 include=["web_search_call.action.sources"] if web else [],
                 max_output_tokens=3500, reasoning={"effort": "low"}, store=False)
+            record.update(response_id=response.id,model=response.model,
+                usage=response.usage.model_dump() if response.usage else None,
+                web_sources=self.sources(response),output_text=getattr(response,'output_text',None),
+                parsed_output=response.output_parsed.model_dump() if response.output_parsed is not None else None)
+            if response.output_parsed is None:
+                raise ValueError('模型沒有傳回完整結構；這輪沒有套用新的草稿變更。')
+            return response.output_parsed
         except Exception as error:
             from .diagnostics import log_failure
             info = log_failure(error, schema.__name__)
-            self.calls.append({'stage':schema.__name__,'error_info':info,
-                'latency_ms':round((time.perf_counter()-started)*1000)})
+            record['error_info']=info
             raise
-        self.calls.append({"stage": schema.__name__, "response_id": response.id,
-            "model": response.model, "latency_ms": round((time.perf_counter()-started)*1000),
-            "usage": response.usage.model_dump() if response.usage else None,
-            "web_sources": self.sources(response)})
-        if response.output_parsed is None:
-            raise ValueError("模型沒有傳回完整結構；這輪沒有套用新的草稿變更。")
-        return response.output_parsed
+        finally:
+            record['latency_ms']=round((time.perf_counter()-started)*1000)
+            self._active_call=None
 
     @staticmethod
     def sources(response):
