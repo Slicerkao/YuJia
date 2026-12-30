@@ -128,6 +128,12 @@ and private JSON download, with no page errors. The local test uses a request
 transport adapter to emulate HTTPS-origin forwarding; production origin checks
 are unchanged. It is not a physical-phone or live-credential browser test.
 
+Upgrade compatibility: non-feedback actions omit the newly added feedback-only
+fields before request fingerprinting. This preserves persisted receipts from
+the earlier Action schema, including `bootstrap-demo-v2`, without resetting data
+or weakening mismatched-payload rejection. The regression suite now has 30 Python
+tests, including a pre-upgrade completed bootstrap receipt replay.
+
 As checked 2026-12-29, base compute is USD 7/month and the 1 GB disk is USD
 0.25/month (USD 7.25/month total before model usage, taxes and any workspace or
 other usage charges). See https://render.com/pricing and review the actual plan.

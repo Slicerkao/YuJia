@@ -258,6 +258,10 @@ class Store:
         return result
 
     def action(self, action):
+        # Feedback fields are not part of legacy actions. Preserve the exact
+        # pre-upgrade request fingerprint for persisted idempotency receipts.
+        if action['type']!='rate_trace':
+            action={k:v for k,v in action.items() if k not in ('rating','comment','feedback_revision')}
         cached = self.reserve(action["request_id"], action)
         if cached:
             return cached

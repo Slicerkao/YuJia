@@ -75,6 +75,18 @@ class FeedbackTests(unittest.TestCase):
         self.assertEqual(case['status'],'needs_review')
         self.assertEqual(case['tester_feedback']['rating'],'down')
 
+    def test_pre_feedback_bootstrap_receipt_survives_schema_upgrade(self):
+        current=Action(type='seed_demo',request_id='bootstrap-demo-v2').model_dump()
+        legacy={k:v for k,v in current.items() if k not in ('rating','comment','feedback_revision')}
+        self.assertIsNone(self.store.reserve(legacy['request_id'],legacy))
+        with self.store.transaction() as db:
+            self.store.complete(db,legacy['request_id'],{'seeded':False})
+        before=self.store.get_session(self.sid)
+        self.assertEqual(self.store.action(current),{'seeded':False})
+        self.assertEqual(self.store.get_session(self.sid),before)
+        changed={**current,'title':'different actual payload'}
+        with self.assertRaises(Conflict):self.store.action(changed)
+
 
 class PromptCaptureTests(unittest.TestCase):
     def test_actual_sdk_body_schema_and_outputs_recorded_without_headers_or_images(self):
