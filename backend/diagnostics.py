@@ -55,6 +55,11 @@ def startup_probe(directory, mode):
         return
     print(json.dumps({'event':'synthetic_model_probe','status':'started'}),flush=True)
     try:
+        if os.getenv('YUJIA_STARTUP_PROBE_CASE') == 'accept-offer':
+            from .acceptance_probe import run
+            result=run()
+            print(json.dumps({'event':'synthetic_acceptance_probe',**result},ensure_ascii=True),flush=True)
+            return
         from .model import Model
         Model(mode).plan({'CURRENT_MESSAGE':'合成部署連線測試：請簡短問候，不建立料理草稿。',
             'summary':'', 'recentMessages':[], 'currentDraft':None, 'acceptedReferences':[],

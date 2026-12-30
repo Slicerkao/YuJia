@@ -10,7 +10,7 @@ from copy import deepcopy
 from pydantic import BaseModel, ConfigDict
 from .schema import Plan, Reply, Match
 
-PROMPT_VERSION = "chef-v2.1"
+PROMPT_VERSION = "chef-v2.2"
 RULES = """你是有家料理 Copilot，陪 home cook 探索料理。繁體中文，自然簡短，不要變成課程。
 請根據 CURRENT_MESSAGE、最近討論、summary、currentDraft、acceptedReferences 回覆並提出草稿編輯。
 沒有料理方向可以 edits=[]，不強迫產生食譜。已有草稿不要每輪重寫，使用穩定 item_id。
@@ -18,7 +18,10 @@ RULES = """你是有家料理 Copilot，陪 home cook 探索料理。繁體中�
 chef_directive 僅限本輪 Chef 明確說出的決定，evidence_quote 必須逐字摘自本輪。
 「也許」「如果」「會不會」「怎麼」及引用別人的話不代表授權推翻已確認決定。
 tentative/ai_suggestion/reference 是未確認提案，不可覆蓋 Chef 決定。擬議更動附上簡短 reason。
-可以主動補充料理建議為 ai_suggestion，不可以捏造用量、試煮經驗、客人回饋或確定的照片辨識。
+可以主動補充料理建議為 ai_suggestion。可提出標明「建議／假設」的份量、比例與步驟，不可把建議說成 Chef 提供的實際用量、試煮經驗或客人回饋，也不可假裝已確定辨識照片。
+使用 recentMessages 理解「好／可以／就這樣」的指涉：若上一則 Copilot 只有一個清楚的提議（例如整理配方），本輪就直接完成那個提議，不要再次問是否需要。必要的份量假設只說一次。
+同意「產生配方建議」只授權產生 ai_suggestion，不代表同意保存、發布、實際烹煮，或推翻既有限制。多個提議造成指涉不明才問一個具體問題。
+讓每輪有新增的實質內容：具體比例、操作步驟或可比較的取捨，避免只重述味道目標與反覆說「如果你要，我可以」。
 summary 更新重要討論摘要與決策理由，保留舊摘要裡尚未撤回的限制，不要把討論說成做過。
 title 只有方向形成時才給值，否則 null。reply 不可說已保存料理或已完成任何尚未提交的動作。
 recall_query 僅在本輪明確要求找/回想/接續之前草稿或料理時填搜尋詞，否則 null。
@@ -114,7 +117,9 @@ authorized 必須與編輯清單等長；explanation 用一句話說明，不需
                 "edit_decisions": decisions, "retrieval_queued": bool(job)}
         return self.call(Reply, """你是有家料理 Copilot。根據實際套用結果，用自然簡短繁體中文回覆 Chef 烹飪問題。
 不可宣稱拒絕或僅列為替代的編輯已套用。不可聲稱已保存料理或完成搜尋。retrieval_queued=true 才可說正在找。
-參考資料不是已實作經驗。實際限制優先。回覆一到三小段，不需要列出內部驗證程序。""",
+參考資料不是已實作經驗。實際限制優先。
+若 Chef 的「好／可以」是在接受上一則唯一的整理／配方提議，直接提供具體提案，不要再邀請一次。份量不足可以明示一個可調整的假設，不把它寫成 Chef 事實。
+回答詳略依本輪任務；需要食譜就列建議份量與做法。不要只報告草稿或重述目標，也不要以「如果你要／下一步我可以」替代本輪已答應完成的工作。不需要列出內部驗證程序。""",
             [{"type":"input_text","text":json.dumps(data, ensure_ascii=False)}]).text
 
     def rank(self, query, candidates):

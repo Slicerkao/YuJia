@@ -75,6 +75,23 @@ use a new ID only to request another check. The probe does not gate readiness,
 mutate chef drafts, or turn a failed model request into a rule-based conversation.
 20 Python tests (including diagnostic redaction and once-only probing) passed.
 
+### Short acceptance and trace readability (chef-v2.2)
+
+Prompt instructions now distinguish suggested recipe quantities from invented
+historical quantities. Accepting one clear recipe-drafting offer should produce
+the proposal in this turn; it does not authorize saving or changing restrictions.
+The response stage repeats this task boundary rather than defaulting to another
+offer. The workbench shows actual before/after draft revisions, additions, edits,
+removals, alternatives, rejections, retrieval queuing and the final reply. Zero
+draft edits can be valid for discussion; successful execution is not a quality score.
+
+Set `YUJIA_STARTUP_PROBE_CASE=accept-offer` with a fresh probe ID to run the paid
+synthetic short-acceptance regression through the real graph in a temporary DB.
+It uses synthetic history and logs only its synthetic reply/checks, never reading
+real owner sessions. Its heuristic development checks need human calibration.
+Clear both probe settings after verification. LangSmith cloud tracing remains
+unconfigured until an owner-supplied key and explicit tracing opt-in are provided.
+
 As checked 2026-12-29, base compute is USD 7/month and the 1 GB disk is USD
 0.25/month (USD 7.25/month total before model usage, taxes and any workspace or
 other usage charges). See https://render.com/pricing and review the actual plan.

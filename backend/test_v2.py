@@ -137,6 +137,26 @@ class ChefV2Tests(unittest.TestCase):
         trace=self.store.state()["traces"][0]
         self.assertTrue(any(d["action"]=="alternative" for d in trace["result"]["decisions"]))
 
+    def test_observation_reports_real_alternative_without_claiming_rewrite(self):
+        self.form()
+        before=self.store.get_session(self.sid)['draft']
+        self.turn('也許加奶？先聊聊。')
+        after=self.store.get_session(self.sid)['draft']
+        observation=self.store.state()['traces'][0]['observation']
+        self.assertEqual(observation['draft_before'],before['revision'])
+        self.assertEqual(observation['draft_after'],after['revision'])
+        self.assertEqual(observation['revised'],0)
+        self.assertEqual(observation['added'],0)
+        self.assertEqual(observation['alternatives_added'],1)
+
+    def test_observation_does_not_invent_edits_for_discussion_only(self):
+        self.form()
+        self.turn('聊聊慢燉的技法。')
+        observation=self.store.state()['traces'][0]['observation']
+        self.assertEqual(observation['draft_before'],observation['draft_after'])
+        self.assertEqual(observation['added']+observation['revised']+observation['removed'],0)
+        self.assertFalse(observation['retrieval_queued'])
+
     def test_browse_dish_attach_and_explicit_cook_record(self):
         self.action("seed_demo")
         self.action("attach_dish",target_id="demo_fennel_lamb")

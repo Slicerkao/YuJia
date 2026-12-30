@@ -24,6 +24,21 @@ class State(TypedDict, total=False):
     retries: int
 
 
+def summarize_changes(trace):
+    """Describe committed product changes, independently of the model's prose."""
+    before = (trace.get('initial_state') or {}).get('draft') or {}
+    after = (trace.get('result') or {}).get('draft') or {}
+    old = {c['id']:c for c in before.get('claims',[])}
+    new = {c['id']:c for c in after.get('claims',[])}
+    old_alternatives = {c['id'] for c in before.get('alternatives',[])}
+    return {'draft_before':before.get('revision'), 'draft_after':after.get('revision'),
+        'added':len(new.keys()-old.keys()), 'removed':len(old.keys()-new.keys()),
+        'revised':sum(old[k] != new[k] for k in old.keys() & new.keys()),
+        'alternatives_added':sum(c['id'] not in old_alternatives for c in after.get('alternatives',[])),
+        'rejected':sum(d['action']=='reject' for d in trace.get('result',{}).get('decisions',[])),
+        'retrieval_queued':any(bool(v.get('job')) for e in trace.get('events',[]) for v in e.get('nodes',{}).values() if isinstance(v,dict))}
+
+
 def validate(plan, context, approvals):
     accepted, alternatives, decisions = [], [], []
     items = {c["id"]: c for c in (context["currentDraft"] or {}).get("claims", [])}
@@ -158,6 +173,7 @@ class Engine:
                 trace["latency_ms"] = round((time.perf_counter()-started)*1000)
                 trace["model_calls"] = model.calls
                 trace["result"] = {"draft":state["committed"]["draft"],"decisions":state["decisions"],"reply":state["reply"]}
+                trace["observation"] = summarize_changes(trace)
                 self.store.finish_reply(request["session_id"],request["request_id"],state["reply"],trace)
                 return {"session_id":request["session_id"],"trace_id":trace["id"]}
         except Exception as error:
